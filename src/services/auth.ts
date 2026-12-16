@@ -28,6 +28,13 @@ export interface DemoAccount {
   description: string;
 }
 
+async function authFetch(url: string, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(()=>controller.abort(),12000);
+  try{return await fetch(url,{...init,signal:controller.signal});}
+  catch(error){if(controller.signal.aborted)throw new Error("Authentication request timed out. Please retry.");throw error;}
+  finally{clearTimeout(timer);}
+}
 export const authService = {
   getToken(): string | null {
     try {
@@ -54,7 +61,7 @@ export const authService = {
   },
 
   async login(username: string, password: string): Promise<{ user: UserProfile; token: string }> {
-    const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+    const res = await authFetch(`${API_BASE_URL}/api/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username, password })
@@ -77,10 +84,10 @@ export const authService = {
     role?: string;
     department?: string;
   }): Promise<{ user: UserProfile; token: string }> {
-    const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
+    const res = await authFetch(`${API_BASE_URL}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(params)
+      body: JSON.stringify({...params,role:"ANALYST"})
     });
 
     const data = await res.json();
@@ -97,14 +104,14 @@ export const authService = {
     if (!token) return null;
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
+      const res = await authFetch(`${API_BASE_URL}/api/auth/me`, {
         headers: {
           Authorization: `Bearer ${token}`
         }
       });
 
       if (!res.ok) {
-        this.removeToken();
+        if(res.status===401||res.status===403)this.removeToken();
         return null;
       }
 
@@ -120,7 +127,7 @@ export const authService = {
     const token = this.getToken();
     if (token) {
       try {
-        await fetch(`${API_BASE_URL}/api/auth/logout`, {
+        await authFetch(`${API_BASE_URL}/api/auth/logout`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -137,7 +144,7 @@ export const authService = {
 
   async getDemoAccounts(): Promise<DemoAccount[]> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auth/demo-accounts`);
+      const res = await authFetch(`${API_BASE_URL}/api/auth/demo-accounts`);
       if (res.ok) {
         const data = await res.json();
         return data.demo_accounts || [];
@@ -145,39 +152,6 @@ export const authService = {
     } catch {
       // Fallback
     }
-    return [
-      {
-        name: "Dr. Vikram Sethi",
-        username: "ntro.officer",
-        email: "officer@thermoguard.gov.in",
-        role: "Chief Surveillance Officer",
-        clearance_level: "Level 4 (Restricted)",
-        description: "Full command authority, priority disaster dispatch & model telemetry"
-      },
-      {
-        name: "Pooja Sharma",
-        username: "gis.analyst",
-        email: "analyst.gis@thermoguard.gov.in",
-        role: "Senior GIS Analyst",
-        clearance_level: "Level 3 (Confidential)",
-        description: "Thermal hotspot cataloging, spatial attribution & temporal audit"
-      },
-      {
-        name: "Aditi Roy",
-        username: "analyst.user",
-        email: "analyst@thermoguard.gov.in",
-        role: "GIS Intelligence Analyst",
-        clearance_level: "Level 2 (Restricted)",
-        description: "Surveillance exploration, source telemetry, ML inference & temporal analysis"
-      },
-      {
-        name: "Captain Rajesh Verma",
-        username: "field.ops",
-        email: "field.dispatch@thermoguard.gov.in",
-        role: "Field Operations Officer",
-        clearance_level: "Level 3 (Confidential)",
-        description: "Incident hazard acknowledgment, emergency triage & field response"
-      }
-    ];
+    return [];
   }
 };
