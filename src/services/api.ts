@@ -10,7 +10,14 @@
 import { ThermalSourceFingerprint, SmartAlertPriority } from "../types";
 
 const apiFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-  const res = await fetch(input, init);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  const headers = new Headers(init?.headers);
+  for (const [key, value] of Object.entries(getAuthHeaders())) if (!headers.has(key)) headers.set(key,value);
+  let res: Response;
+  try { res = await fetch(input, { ...init, headers, signal: init?.signal || controller.signal }); }
+  catch (error) { if (controller.signal.aborted) throw new Error("Request timed out. Please check the connection."); throw error; }
+  finally { clearTimeout(timeout); }
   if (res.status === 401) {
     const clone = res.clone();
     try {
@@ -576,10 +583,11 @@ export const apiService = {
   /** Active live verification check against NASA FIRMS API */
   async checkFirmsConnectivity(key?: string, force: boolean = false): Promise<any> {
     const params = new URLSearchParams();
-    if (key) params.append("key", key);
+    if (key?.trim()) throw new Error("Configure the FIRMS key on the server; do not send it from the browser.");
     if (force) params.append("force", "true");
     const query = params.toString() ? `?${params.toString()}` : "";
     const res = await apiFetch(`${API_BASE_URL}/api/provider/firms-check${query}`);
+    if (!res.ok) throw new Error(`Provider verification unavailable (${res.status})`);
     return res.json();
   },
 

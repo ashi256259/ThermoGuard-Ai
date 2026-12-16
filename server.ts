@@ -1,3 +1,4 @@
+import { publicRegistrationRole, readBearer, isSupportedRole, demoMutationAllowed, validCoordinate } from "./server/accessPolicy";
 import express from "express";
 import path from "path";
 import fs from "fs";
@@ -1881,7 +1882,7 @@ async function startServer() {
   // Authentication Middleware
   const requireAuth = (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const authHeader = req.headers.authorization;
-    const token = authHeader && authHeader.startsWith("Bearer ") ? authHeader.substring(7) : (req.query.token as string);
+    const token = readBearer(authHeader);
 
     if (!token) {
       return res.status(401).json({
@@ -1906,7 +1907,7 @@ async function startServer() {
   // Role-Based Authorization Middleware for Admin/Officer actions
   const requireOfficerOrAdmin = (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const authHeader = req.headers.authorization;
-    const token = authHeader && authHeader.startsWith("Bearer ") ? authHeader.substring(7) : (req.query.token as string);
+    const token = readBearer(authHeader);
 
     if (!token) {
       return res.status(401).json({
@@ -1940,7 +1941,7 @@ async function startServer() {
   // Role-Based Authorization Middleware for Incident Alert Actions
   const requireAlertManagementClearance = (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const authHeader = req.headers.authorization;
-    const token = authHeader && authHeader.startsWith("Bearer ") ? authHeader.substring(7) : (req.query.token as string);
+    const token = readBearer(authHeader);
 
     if (!token) {
       return res.status(401).json({
@@ -1974,7 +1975,7 @@ async function startServer() {
   // Role-Based Authorization Middleware for Human Verification / Classification Review
   const requireVerificationClearance = (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const authHeader = req.headers.authorization;
-    const token = authHeader && authHeader.startsWith("Bearer ") ? authHeader.substring(7) : (req.query.token as string);
+    const token = readBearer(authHeader);
 
     if (!token) {
       return res.status(401).json({
@@ -2083,7 +2084,7 @@ async function startServer() {
         email,
         name,
         password,
-        role,
+        role: publicRegistrationRole,
         department
       });
 
@@ -2103,7 +2104,7 @@ async function startServer() {
 
   app.get("/api/auth/me", (req, res) => {
     const authHeader = req.headers.authorization;
-    const token = authHeader && authHeader.startsWith("Bearer ") ? authHeader.substring(7) : (req.query.token as string);
+    const token = readBearer(authHeader);
 
     if (!token) {
       return res.status(401).json({
@@ -2198,7 +2199,6 @@ async function startServer() {
             min_date: range[1] || "N/A",
             max_date: range[2] || "N/A"
           },
-          key_preview: `${key.slice(0, 4)}••••••••••••••••••••••••${key.slice(-4)}`,
           message: "NASA FIRMS MAP_KEY is valid and actively verified against NASA EOSDIS servers.",
           timestamp: new Date().toISOString()
         };
@@ -2208,7 +2208,6 @@ async function startServer() {
           status: "AUTHENTICATION_FAILED",
           connected: false,
           http_status: response.status,
-          response_snippet: text.slice(0, 150),
           message: "NASA FIRMS API rejected the key. Please verify your NASA Earthdata Map Key.",
           timestamp: new Date().toISOString()
         };
@@ -2228,8 +2227,8 @@ async function startServer() {
     }
   }
 
-  app.get("/api/provider/firms-check", async (req, res) => {
-    const key = (req.query.key as string) || process.env.FIRMS_API_KEY || "";
+  app.get("/api/provider/firms-check", requireOfficerOrAdmin, async (req, res) => {
+    const key = process.env.FIRMS_API_KEY || "";
     const force = req.query.force === "true";
     const result = await validateFirmsKey(key, force);
     const statusCode = result.http_status && result.http_status >= 400 && result.http_status < 500 ? 400 : 200;
@@ -3505,11 +3504,11 @@ async function startServer() {
       const { role, clearance_level } = req.body;
       const userId = req.params.id;
 
-      if (!role) {
-        return res.status(400).json({ error: "Role is required." });
+      if (!isSupportedRole(role)) {
+        return res.status(400).json({ error: "Invalid role." });
       }
 
-      const updated = authManager.updateUserRole(userId, role, clearance_level);
+      const updated = authManager.updateUserRole(userId, role);
       res.json({
         status: "UPDATED",
         user: updated,
@@ -3682,16 +3681,17 @@ async function startServer() {
     }
   });
 
-  app.post("/api/analyze", async (req, res) => {
+  app.post("/api/analyze", requireOfficerOrAdmin, async (req, res) => {
+    if (!demoMutationAllowed(isLiveMode || Boolean(process.env.FIRMS_API_KEY?.trim()))) return res.status(409).json({ error: "Demo operations unavailable in live mode" });
     const { latitude, longitude, brightness, frp, confidence, satellite } = req.body;
-    if (latitude === undefined || longitude === undefined) {
+    if (!validCoordinate(latitude, 90) || !validCoordinate(longitude, 180)) {
       return res.status(400).json({ error: "latitude and longitude are required" });
     }
 
     const newRaw: HotspotSeed = {
       id: `te-adhoc-${Date.now().toString().slice(-6)}`,
-      latitude: parseFloat(latitude),
-      longitude: parseFloat(longitude),
+      latitude: Number(latitude),
+      longitude: Number(longitude),
       timestamp: new Date().toISOString(),
       brightness: parseFloat(brightness || 345.0),
       frp: parseFloat(frp || 40.0),
@@ -3702,15 +3702,9 @@ async function startServer() {
       daynight: "D"
     };
 
-    let analyzed: any;
-    try {
-      analyzed = await processLiveThermalEvent(newRaw);
-    } catch (procErr: any) {
-      console.error(`Error in live temporal pipeline for ad-hoc inspection:`, procErr.message);
-      analyzed = processThermalEvent(newRaw, false);
-      await runMLClassification([analyzed]);
-    }
-    
+    const analyzed = processThermalEvent(newRaw, true);
+    await runMLClassification([analyzed]);
+
     // Add to session hotspots so it displays on the GIS map immediately
     hotspots = [analyzed, ...hotspots];
 
@@ -3784,13 +3778,9 @@ async function startServer() {
   });
 
   // Scenario Loading Endpoint for judges and demonstrators
-  app.post("/api/scenarios/:id/load", async (req, res) => {
+  app.post("/api/scenarios/:id/load", requireOfficerOrAdmin, async (req, res) => {
+    if (!demoMutationAllowed(isLiveMode || Boolean(process.env.FIRMS_API_KEY?.trim()))) return res.status(409).json({ error: "Demo operations unavailable in live mode" });
     const scenarioId = req.params.id;
-    const demoEvents = RAW_HOTSPOTS.map((h) => processThermalEvent(h, true));
-    
-    // Ensure all demo hotspots are loaded
-    hotspots = [...demoEvents];
-    
     const targetMap: Record<string, string> = {
       "scenario-1-jamnagar": "te-jam-101",
       "scenario-1b-hazira": "te-haz-201",
@@ -3799,7 +3789,9 @@ async function startServer() {
       "scenario-4-korba": "te-krb-501"
     };
 
-    const targetEventId = targetMap[scenarioId] || "te-jam-101";
+    if (!Object.hasOwn(targetMap, scenarioId)) return res.status(404).json({ error: "Unknown demo scenario" });
+    hotspots = RAW_HOTSPOTS.map((h) => processThermalEvent(h, true));
+    const targetEventId = targetMap[scenarioId];
     const targetHotspot = hotspots.find((h) => h.event.id === targetEventId) || hotspots[0];
 
     res.json({
@@ -3808,12 +3800,13 @@ async function startServer() {
       sample_event_id: targetEventId,
       hotspot: targetHotspot,
       total_loaded: hotspots.length,
-      message: `Scenario ${scenarioId} successfully loaded with ground-truth verification.`
+      message: `Scenario ${scenarioId} loaded as simulated sample data.`
     });
   });
 
   // Reset to Demo Baseline
-  app.post("/api/scenarios/reset-demo", async (req, res) => {
+  app.post("/api/scenarios/reset-demo", requireOfficerOrAdmin, async (req, res) => {
+    if (!demoMutationAllowed(isLiveMode || Boolean(process.env.FIRMS_API_KEY?.trim()))) return res.status(409).json({ error: "Demo operations unavailable in live mode" });
     hotspots = RAW_HOTSPOTS.map((h) => processThermalEvent(h, true));
     await runMLClassification(hotspots);
     res.json({
