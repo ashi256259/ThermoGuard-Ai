@@ -54,9 +54,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setToken(null);
       }
 
-      // Preload demo accounts for login helper
-      const accounts = await authService.getDemoAccounts();
-      setDemoAccounts(accounts);
+      // Demo identities are optional and must not delay session restoration.
+      void authService.getDemoAccounts().then(setDemoAccounts).catch(()=>setDemoAccounts([]));
     } catch (err) {
       console.error("Auth check failed", err);
       setUser(null);
@@ -71,15 +70,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [checkAuth]);
 
   const login = async (username: string, password: string): Promise<UserProfile> => {
-    setIsLoading(true);
-    try {
-      const { user: userProfile, token: sessionToken } = await authService.login(username, password);
-      setUser(userProfile);
-      setToken(sessionToken);
-      return userProfile;
-    } finally {
-      setIsLoading(false);
-    }
+    const { user: userProfile, token: sessionToken } = await authService.login(username, password);
+    setUser(userProfile);setToken(sessionToken);return userProfile;
   };
 
   const register = async (params: {
@@ -90,15 +82,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     role?: string;
     department?: string;
   }): Promise<UserProfile> => {
-    setIsLoading(true);
-    try {
-      const { user: userProfile, token: sessionToken } = await authService.register(params);
-      setUser(userProfile);
-      setToken(sessionToken);
-      return userProfile;
-    } finally {
-      setIsLoading(false);
-    }
+    const { user: userProfile, token: sessionToken } = await authService.register(params);
+    setUser(userProfile);setToken(sessionToken);return userProfile;
   };
 
   const logout = async (): Promise<void> => {
