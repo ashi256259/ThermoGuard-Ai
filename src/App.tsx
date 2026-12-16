@@ -15,24 +15,29 @@ import { DemoScenario } from "./types";
 import { Satellite, Activity } from "lucide-react";
 
 function AuthenticatedApp() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user, canManageProviders } = useAuth();
   const [currentPage, setCurrentPage] = useState<NavPage>("dashboard");
   const [selectedHotspot, setSelectedHotspot] = useState<HotspotItem | null>(null);
-  const [isLiveMode, setIsLiveMode] = useState<boolean>(true);
+  const [isLiveMode, setIsLiveMode] = useState<boolean>(false);
+  const [operationError, setOperationError] = useState<string | null>(null);
   const [activeScenario, setActiveScenario] = useState<DemoScenario | null>(null);
   const [hotspots, setHotspots] = useState<HotspotItem[]>([]);
 
-  // Load initial hotspots
+  // Clear the previous account workspace and load only after authentication.
   useEffect(() => {
-    apiService.getHotspots()
-      .then((data) => {
-        setHotspots(data);
-        if (!selectedHotspot && data.length > 0) {
-          setSelectedHotspot(data[0]);
-        }
+    let cancelled=false;
+    setHotspots([]); setSelectedHotspot(null); setActiveScenario(null); setIsLiveMode(false);
+    setCurrentPage("dashboard"); setOperationError(null);
+    if (!isAuthenticated) return;
+    Promise.all([apiService.getHotspots(), apiService.getProviderStatus()])
+      .then(([data, status]) => {
+        if(cancelled)return;
+        setHotspots(data);setSelectedHotspot(data[0]||null);
+        setIsLiveMode(status.system_mode==="LIVE_CAPABLE");
       })
-      .catch((err) => console.warn("Failed to fetch initial hotspots in App:", err));
-  }, []);
+      .catch(()=>{if(!cancelled)setOperationError("Unable to load telemetry. Check the connection and refresh.");});
+    return()=>{cancelled=true;};
+  }, [isAuthenticated,user?.id]);
 
   const [alertsInitialSeverity, setAlertsInitialSeverity] = useState<string>("All");
   const [timelineInitialPersistent, setTimelineInitialPersistent] = useState<boolean>(false);
@@ -89,12 +94,13 @@ function AuthenticatedApp() {
   };
 
   const handleSelectScenario = async (scenario: DemoScenario) => {
-    setIsLiveMode(false);
-    setActiveScenario(scenario);
+    setOperationError(null);
+    if(!canManageProviders){setOperationError("Demo scenario changes require administrator clearance.");return;}
     try {
       await apiService.loadScenario(scenario.id);
       const updated = await apiService.getHotspots();
       setHotspots(updated);
+      setIsLiveMode(false);setActiveScenario(scenario);
       const target = updated.find(
         (h) => h.event.id === scenario.sample_event_id || h.event.id.includes(scenario.id.replace("scenario-", "").split("-")[1])
       ) || updated[0];
@@ -102,23 +108,24 @@ function AuthenticatedApp() {
         setSelectedHotspot(target);
       }
     } catch (err) {
-      console.warn("Failed to load scenario via API:", err);
+      setOperationError(err instanceof Error ? err.message : "Unable to load demo scenario.");
     }
     setCurrentPage("dashboard");
   };
 
   const handleResetToLive = async () => {
-    setIsLiveMode(true);
-    setActiveScenario(null);
+    setOperationError(null);
     try {
-      const updated = await apiService.getHotspots();
+      const [updated,status] = await Promise.all([apiService.getHotspots(),apiService.getProviderStatus()]);
+      setIsLiveMode(status.system_mode==="LIVE_CAPABLE");
+      setActiveScenario(null);
       setHotspots(updated);
       const liveHotspot = updated.find((h) => h.event.source === "NASA_FIRMS_LIVE") || updated[0];
       if (liveHotspot) {
         setSelectedHotspot(liveHotspot);
       }
     } catch (err) {
-      console.warn("Failed to reset to live surveillance:", err);
+      setOperationError(err instanceof Error ? err.message : "Unable to refresh telemetry.");
     }
     setCurrentPage("dashboard");
   };
@@ -164,6 +171,7 @@ function AuthenticatedApp() {
       onResetToLive={handleResetToLive}
       hotspots={hotspots}
     >
+      {operationError && <div role="alert" className="mb-3 flex gap-2 items-center rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"><span className="flex-1">{operationError}</span><button type="button" onClick={()=>setOperationError(null)} className="underline">Dismiss</button></div>}
       {currentPage === "dashboard" && (
         <DashboardPage
           selectedHotspotProp={selectedHotspot}
