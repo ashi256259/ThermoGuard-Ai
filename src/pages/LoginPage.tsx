@@ -18,8 +18,8 @@ export const LoginPage: React.FC = () => {
   const { login, register, isLoading } = useAuth();
 
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [identifier, setIdentifier] = useState<string>("officer@thermoguard.gov.in");
-  const [password, setPassword] = useState<string>("Analyst@2026!");
+  const [identifier, setIdentifier] = useState<string>("");
+  const [password, setPassword] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
 
   // Register state
@@ -27,7 +27,6 @@ export const LoginPage: React.FC = () => {
   const [regUsername, setRegUsername] = useState<string>("");
   const [regEmail, setRegEmail] = useState<string>("");
   const [regPassword, setRegPassword] = useState<string>("");
-  const [regRole, setRegRole] = useState<string>("ANALYST");
   const [regDepartment, setRegDepartment] = useState<string>("Thermal & Geospatial Intelligence Wing");
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -77,59 +76,12 @@ export const LoginPage: React.FC = () => {
         username: regUsername.trim(),
         email: regEmail.trim(),
         password: regPassword,
-        role: regRole,
+        role: "ANALYST",
         department: regDepartment.trim()
       });
       setSuccessMsg("Account successfully provisioned. Redirecting to workspace...");
     } catch (err: any) {
       setErrorMsg(err.message || "Registration failed. Username or email may already be in use.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const demoProfiles = [
-    {
-      shortName: "Vikram",
-      clearance: "Level 4",
-      role: "Chief Surveillance Officer",
-      email: "officer@thermoguard.gov.in",
-      pass: "Analyst@2026!"
-    },
-    {
-      shortName: "Roy",
-      clearance: "Level 2",
-      role: "GIS Analyst",
-      email: "analyst@thermoguard.gov.in",
-      pass: "Analyst#2026"
-    },
-    {
-      shortName: "Sharma",
-      clearance: "Level 3",
-      role: "Senior GIS Analyst",
-      email: "analyst.gis@thermoguard.gov.in",
-      pass: "Thermal#Secure2026"
-    },
-    {
-      shortName: "Rajesh",
-      clearance: "Level 3",
-      role: "Field Operations Officer",
-      email: "field.dispatch@thermoguard.gov.in",
-      pass: "Dispatch@2026"
-    }
-  ];
-
-  const quickLoginAs = async (emailVal: string, passVal: string) => {
-    setMode("login");
-    setIdentifier(emailVal);
-    setPassword(passVal);
-    setErrorMsg(null);
-    try {
-      setIsSubmitting(true);
-      await login(emailVal, passVal);
-      setSuccessMsg("Clearance verified. Launching surveillance console...");
-    } catch (err: any) {
-      setErrorMsg(err.message || "Failed to log in.");
     } finally {
       setIsSubmitting(false);
     }
@@ -153,47 +105,7 @@ export const LoginPage: React.FC = () => {
           </p>
         </div>
 
-        {/* 2. FAST DEMO LOGIN */}
-        <div className="mb-5 p-3 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 text-blue-600" />
-              <span>1-Click Fast Demo Login</span>
-            </span>
-            <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
-              Instant Access
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {demoProfiles.map((p) => (
-              <button
-                key={p.email}
-                type="button"
-                disabled={isSubmitting || isLoading}
-                onClick={() => quickLoginAs(p.email, p.pass)}
-                className="flex items-center justify-between p-2.5 sm:p-2 rounded-xl bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-700 border border-slate-200 text-left transition cursor-pointer group shadow-2xs disabled:opacity-50 min-h-[44px]"
-                title={`Instant login as ${p.shortName} (${p.role} - ${p.clearance})`}
-              >
-                <div className="truncate pr-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold text-slate-800 group-hover:text-blue-700 truncate">
-                      {p.shortName}
-                    </span>
-                    <span className="text-[9px] font-mono font-bold px-1 py-0.2 rounded bg-slate-100 text-slate-500 group-hover:bg-blue-100 group-hover:text-blue-700">
-                      {p.clearance}
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-slate-500 font-medium truncate mt-0.5 group-hover:text-blue-800">
-                    {p.role}
-                  </div>
-                </div>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-blue-600 flex-shrink-0 ml-1 transition-transform group-hover:translate-x-0.5" />
-              </button>
-            ))}
-          </div>
-        </div>
-
+        <p className="mb-4 text-xs text-slate-500 text-center">Research prototype. Sign in with an authorized account.</p>
         {/* 3. AUTH TABS */}
         <div className="bg-slate-100 p-1 rounded-xl border border-slate-200/80 flex items-center mb-4">
           <button
@@ -328,7 +240,7 @@ export const LoginPage: React.FC = () => {
                 New Officer Registration
               </h2>
               <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-                Register a verified officer profile with role-based operational clearance.
+                Create an analyst profile. Elevated roles require administrator approval.
               </p>
             </div>
 
@@ -386,16 +298,7 @@ export const LoginPage: React.FC = () => {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Clearance Role
                   </label>
-                  <select
-                    value={regRole}
-                    onChange={(e) => setRegRole(e.target.value)}
-                    className="w-full h-10 px-2.5 rounded-xl bg-white border border-slate-200 focus:border-blue-600 text-xs text-slate-900 outline-none cursor-pointer shadow-2xs"
-                  >
-                    <option value="ANALYST">GIS Analyst (L2)</option>
-                    <option value="SENIOR_GIS_ANALYST">Senior GIS Analyst (L3)</option>
-                    <option value="CHIEF_SURVEILLANCE_OFFICER">Chief Officer (L4)</option>
-                    <option value="FIELD_OPERATIONS_OFFICER">Field Ops (L3)</option>
-                  </select>
+                  <div className="h-10 flex items-center text-xs text-slate-700">Analyst (L2)</div>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
